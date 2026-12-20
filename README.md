@@ -14,6 +14,8 @@ It is built for papers with formal statements and proofs, such as learning theor
 
 The extension adds a **Theorem map** link to arXiv abstract pages, under "TeX Source". No terminal, server, or API key is needed.
 
+![The Theorem map link on an arXiv abstract page, below TeX Source](docs/button.png)
+
 1. Download this repository and open `chrome://extensions`.
 2. Turn on **Developer mode**, click **Load unpacked**, and select the `extension` folder.
 3. Open a theory paper, such as [arXiv:1806.07572](https://arxiv.org/abs/1806.07572), and click **Theorem map**.
