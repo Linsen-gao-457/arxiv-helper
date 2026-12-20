@@ -1,6 +1,9 @@
 // Turns a paper's LaTeX source into a theorem map: unpack -> flatten -> parse -> render.
 // No DOM or browser APIs apart from DecompressionStream, so Node can test it.
 
+import { numberTheorems } from "./numbering.js";
+import { group } from "./tex.js";
+
 const MAX_BYTES = 200 * 1024 * 1024;
 const ID_RE = /(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)/;
 const REF_RE = /\\(?:[cC]ref|autoref|eqref|ref|thref|hyperref)\*?\s*(?:\{([^{}]+)\}|\[([^\]]+)\])/g;
@@ -113,6 +116,43 @@ export function stripComments(text) {
     .replace(/\\begin\{comment\}.*?\\end\{comment\}/gs, "");
 }
 
+/** Truth values of the paper's own switches: \newif\ifdraft is false until \drafttrue. */
+function parseSwitches(text) {
+  const out = new Map([["iffalse", false], ["iftrue", true]]);
+  for (const m of text.matchAll(/\\newif\s*\\(if([a-zA-Z@]+))/g)) {
+    const last = [...text.matchAll(new RegExp(`\\\\${m[2]}(true|false)(?![a-zA-Z@])`, "g"))].at(-1);
+    out.set(m[1], last?.[1] === "true");
+  }
+  return out;
+}
+
+/** Remove text that LaTeX skips, such as \iffalse ... \fi. Keeps both branches of tests we can't decide. */
+export function dropSkipped(text, pre = "") {
+  const switches = parseSwitches(pre + "\n" + text);
+  const names = [...switches.keys(), "if", "ifx", "ifnum", "ifdim", "ifodd", "ifcase", "ifcat", "ifmmode", "ifvmode",
+    "ifhmode", "ifinner", "ifvoid", "ifhbox", "ifvbox", "ifeof", "ifdefined", "ifcsname"];
+  const tokens = new RegExp(`(?<!\\\\newif\\s*)\\\\(?:(${names.join("|")})|(else)|(fi))(?![a-zA-Z@])`, "g");
+  const stack = []; // true: keep, false: skip, null: can't decide
+  let out = "", from = 0;
+  for (const m of text.matchAll(tokens)) {
+    const keep = !stack.includes(false);
+    if (keep) out += text.slice(from, m.index);
+    let visible = keep; // undecided tests stay in the text
+    if (m[1]) {
+      const zero = m[1] === "if" && /^\s*(?:\{0\}|0)/.test(text.slice(endOf(m), endOf(m) + 10));
+      stack.push(zero ? false : switches.get(m[1]) ?? null);
+      visible &&= stack.at(-1) === null;
+    } else if (stack.length) {
+      const top = m[2] ? stack.at(-1) : stack.pop();
+      if (m[2] && top !== null) stack[stack.length - 1] = !top;
+      visible &&= top === null;
+    }
+    if (visible) out += m[0];
+    from = endOf(m);
+  }
+  return stack.includes(false) ? text : out + text.slice(from); // unbalanced, so leave it alone
+}
+
 function flatten(path, files, depth = 0) {
   const text = files.get(path);
   if (depth > 10) return text;
@@ -154,22 +194,6 @@ export function loadPaper(files) {
 }
 
 // ---------- 3. Parse ----------
-
-/** Read a balanced group at i (after whitespace). Returns [content, end], or [null, i] if absent. */
-function group(text, i, pair = "{}") {
-  let j = i;
-  while (j < text.length && /\s/.test(text[j])) j++;
-  if (text[j] !== pair[0]) return [null, i];
-  let depth = 0, braces = 0;
-  for (let k = j; k < text.length; k++) {
-    const c = text[k];
-    if (c === "\\") { k++; continue; }
-    if (pair === "[]" && (c === "{" || c === "}")) braces += c === "{" ? 1 : -1;
-    else if (braces === 0 && c === pair[0]) depth++;
-    else if (braces === 0 && c === pair[1] && --depth === 0) return [text.slice(j + 1, k), k + 1];
-  }
-  return [null, i];
-}
 
 const command = (name) => new RegExp(`\\\\${name}(?![a-zA-Z])`, "g");
 const labelsIn = (text) => [...text.matchAll(LABEL_RE)].map((m) => m[1]);
@@ -239,20 +263,24 @@ function parseMacros(text) {
   return out;
 }
 
-function parseTheoremEnvs(text) {
+const capitalize = (s) => s[0].toUpperCase() + s.slice(1).toLowerCase();
+
+function parseTheoremEnvs(text, macros) {
   const envs = new Map(Object.entries(DEFAULT_THEOREMS));
+  // LyX writes titles as macros, e.g. \newtheorem{thm}{\protect\theoremname}
+  const expand = (title) => title.replace(/\\([a-zA-Z]+)/g, (m, name) => macros.get(name)?.[1] === 0 ? ` ${macros.get(name)[0]}` : m);
   for (const m of text.matchAll(/\\newtheorem\*?/g)) {
     let [name, i] = group(text, endOf(m));
     [, i] = group(text, i, "[]");
     const [title] = group(text, i);
-    if (name && title) envs.set(name.trim(), plain(title));
+    if (name && title) envs.set(name.trim(), plain(expand(title)) || capitalize(name.trim()));
   }
   for (const m of text.matchAll(/\\declaretheorem\s*/g)) {
     const [opts, i] = group(text, endOf(m), "[]");
     const name = group(text, i)[0]?.trim();
     if (!name) continue;
     const t = /(?:name|title)\s*=\s*\{?([^,{}\]]+)/.exec(opts ?? "");
-    envs.set(name, t ? t[1].trim() : name[0].toUpperCase() + name.slice(1).toLowerCase());
+    envs.set(name, t ? t[1].trim() : capitalize(name));
   }
   return envs;
 }
@@ -284,8 +312,31 @@ function refsIn(text) {
   return [...new Set([...text.matchAll(REF_RE)].flatMap((m) => splitKeys(m[1], m[2])))];
 }
 
+/** Remove \hide{...} when the paper defines \hide to print nothing. */
+function dropHidden(body, macros) {
+  for (const [name, [definition, n, dflt]] of macros) {
+    if (!n || dflt !== null || definition.trim()) continue;
+    let out = "", from = 0;
+    for (const m of body.matchAll(command(name))) {
+      if (m.index < from) continue;
+      let i = endOf(m), arg;
+      for (let k = 0; k < n; k++) {
+        [arg, i] = group(body, i);
+        if (arg === null) break;
+      }
+      if (arg === null) continue;
+      out += body.slice(from, m.index);
+      from = i;
+    }
+    body = out + body.slice(from);
+  }
+  return body;
+}
+
 export function parsePaper(pre, body) {
+  body = dropSkipped(body, pre);
   const macros = parseMacros(pre + "\n" + body);
+  body = dropHidden(body, macros);
   // Some authors write \be ... \ee for \begin{equation}; expand these first so we can find them
   for (const [name, [text, n]] of macros) {
     if (n === 0 && /^\s*\\(begin|end)\s*\{[^{}]+\}\s*$/.test(text)) body = body.replace(command(name), () => text);
@@ -305,10 +356,12 @@ export function parsePaper(pre, body) {
     heads.push({ start: m.index, level: m[1].length, end, head: head ?? "", title: plain(head ?? "") });
   }
 
-  const kinds = parseTheoremEnvs(src);
+  const kinds = parseTheoremEnvs(src, macros);
   kinds.delete("proof");
+  const envs = new Set([...kinds.keys(), "restatable"]);
+  const numbers = numberTheorems(pre, body, envs, macros);
   const results = [], owner = new Map(), spans = [];
-  for (const [start, end, env, inner] of findEnvs(body, new Set([...kinds.keys(), "restatable"]))) {
+  for (const [start, end, env, inner] of findEnvs(body, envs)) {
     let name = env;
     let [note, i] = group(inner, 0, "[]");
     if (env === "restatable") {
@@ -323,7 +376,7 @@ export function parsePaper(pre, body) {
     const r = {
       id: `r${results.length + 1}`, kind: kinds.get(name) ?? (name || "Theorem"), note: note ?? "",
       body: inner.slice(i).trim(), section: heads.findLast((h) => h.start < start)?.title ?? "",
-      labels, proofs: [], uses: [], usedBy: [],
+      number: numbers.get(start) ?? null, labels, label: null, proofs: [], uses: [], usedBy: [],
     };
     results.push(r);
     spans.push([end, r.id]);
@@ -366,6 +419,11 @@ export function parsePaper(pre, body) {
 
   const equations = new Map();
   for (const [, , , inner] of findEnvs(body, MATH_ENVS)) for (const l of labelsIn(inner)) equations.set(l, inner);
+  for (const r of results) { // its own label, not that of an equation or list item inside it
+    const beforeList = r.body.split("\\item")[0];
+    const afterList = r.body.split(/\\end\s*\{[^{}]*(?:enum|item|list)[^{}]*\}/).slice(1).at(-1) ?? "";
+    r.label = labelsIn(beforeList + afterList).find((l) => !equations.has(l)) ?? null;
+  }
   return { title, results, equations, owner, macros };
 }
 
@@ -401,9 +459,18 @@ function unwrapEnsuremath(tex) {
   }
 }
 
-function cleanMath(tex) {
+/** The number LaTeX prints for a \ref to a result, or null. \cref and similar also print the kind. */
+function refNumber(command, key, paper) {
+  const r = paper.owner.has(key) && paper.results.find((x) => x.id === paper.owner.get(key));
+  if (!r || !r.number || r.label !== key) return null;
+  return /^\\(?:[cC]ref|autoref|thref)/.test(command) ? `${r.kind} ${r.number}` : r.number;
+}
+
+function cleanMath(tex, paper) {
+  // \rm rather than \text, because references also appear inside \text{...}, which can't be nested
   tex = unwrapEnsuremath(tex).replace(LABEL_RE, "")
-    .replace(REF_RE, (_, a, b) => `\\text{(${(a || b).replaceAll("_", "\\_")})}`);
+    .replace(REF_RE, (m, a, b) => `{\\rm ${splitKeys(a, b).map((key) =>
+      refNumber(m, key, paper) ?? `(${key.replaceAll("_", "\\_")})`).join(", ")}}`);
   if (tex.startsWith("$$")) return `\\[${tex.slice(2, -2)}\\]`;
   if (tex.startsWith("$")) return `\\(${tex.slice(1, -1)}\\)`;
   return tex;
@@ -413,16 +480,16 @@ function cleanMath(tex) {
 export function toHtml(tex, paper) {
   const stash = [];
   const keep = (s) => `\0${stash.push(s) - 1}\0`;
-  let t = tex.replace(MATH_RE, (m) => keep(escapeHtml(cleanMath(m))));
+  let t = tex.replace(MATH_RE, (m) => keep(escapeHtml(cleanMath(m, paper))));
   for (const [name, [body, n]] of paper.macros) { // zero-argument macros in text, e.g. \method
     if (n !== 0 || !t.includes("\\" + name)) continue;
     const em = /^\s*\\ensuremath\s*\{(.*)\}\s*$/s.exec(body);
     const value = em ? keep(escapeHtml(`\\(${em[1]}\\)`)) : plain(body);
     t = t.replace(command(name), () => value);
   }
-  t = t.replace(LABEL_RE, "").replace(REF_RE, (_, a, b) => keep(splitKeys(a, b).map((key) =>
+  t = t.replace(LABEL_RE, "").replace(REF_RE, (m, a, b) => keep(splitKeys(a, b).map((key) =>
     paper.owner.has(key)
-      ? `<a class="ref" href="#${paper.owner.get(key)}">${escapeHtml(key)}</a>`
+      ? `<a class="ref" href="#${paper.owner.get(key)}">${escapeHtml(refNumber(m, key, paper) ?? key)}</a>`
       : `<span class="ref" title="${escapeHtml((paper.equations.get(key) ?? "").trim())}">${escapeHtml(key)}</span>`,
   ).join(", ")));
   t = t.replace(/\\[cC]ite[a-zA-Z]*\*?\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}/g,
@@ -468,16 +535,20 @@ export function mathjaxMacros(paper) {
 /** Return the HTML for the sidebar list and the cards, plus the filter options. */
 export function render(paper) {
   const byId = new Map(paper.results.map((r) => [r.id, r]));
-  const name = (r) => r.labels.length || r.note
-    ? `${r.kind} · ${r.labels.length ? r.labels[0] : plain(r.note)}` : `${r.kind} ${r.id.slice(1)}`;
+  const name = (r) => {
+    if (r.number) return `${r.kind} ${r.number}`;
+    const hint = r.label ?? plain(r.note);
+    return hint ? `${r.kind} · ${hint}` : r.kind;
+  };
   const links = (ids) => ids.map((i) => `<a class="chip" href="#${i}">${escapeHtml(name(byId.get(i)))}</a>`).join(" ");
   const cards = paper.results.map((r) => {
     const note = r.note ? `<span class="note">${toHtml(r.note, paper)}</span>` : "";
+    const label = r.number && r.label ? `<code>${escapeHtml(r.label)}</code>` : "";
     const proof = r.proofs.map((p) => `<details><summary>Proof</summary><div>${toHtml(p, paper)}</div></details>`).join("");
     const uses = r.uses.length ? `<p class="deps">Cites ${links(r.uses)}</p>` : "";
     const used = r.usedBy.length ? `<p class="deps">Cited by ${links(r.usedBy)}</p>` : "";
     return `<article id="${r.id}" data-kind="${escapeHtml(r.kind)}">` +
-      `<header><h2>${escapeHtml(name(r))}</h2>${note}<small>${escapeHtml(r.section)}</small></header>` +
+      `<header><h2>${escapeHtml(name(r))}</h2>${note}${label}<small>${escapeHtml(r.section)}</small></header>` +
       `<div class="body">${toHtml(r.body, paper)}</div>${uses}${used}${proof}</article>`;
   });
   const top = paper.results.filter((r) => r.usedBy.length)

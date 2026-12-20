@@ -52,7 +52,8 @@ There is nothing to install or build. You need Chrome, plus Node.js 22.7 or newe
 - `background.js` opens the theorem map in a new tab.
 - `viewer.html`, `viewer.css`, and `viewer.js` are the theorem map page.
 - `preview.js` shows a result when you hover over a link to it.
-- `core.js` holds the parsing rules.
+- `core.js` holds the parsing rules, with helpers in `tex.js`.
+- `numbering.js` works out the theorem numbers shown in the PDF.
 
 After an edit, click the reload icon on the extension's card in `chrome://extensions`, then refresh the arXiv page.
 
@@ -66,7 +67,7 @@ node --test
 
 - PDF-only papers, with no LaTeX source, are not supported.
 - Citations between results come only from commands like `\ref`. Phrases such as "by the lemma above" are missed, and a citation does not mean the result is logically required.
-- Results show the author's labels, not the theorem numbers in the PDF.
+- Theorem numbers are worked out from the LaTeX source to match the PDF. When that isn't possible, for example when a journal's class file defines the theorems, the author's label is shown instead.
 - Empirical papers without theorem environments (such as Attention Is All You Need) give an empty result.
 - Some proofs are missed, for example when an appendix restates a theorem under a different label.
 
