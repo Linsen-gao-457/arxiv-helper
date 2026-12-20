@@ -1,4 +1,4 @@
-"""运行：python3 -m unittest（在本目录下）"""
+"""Run from this directory: python3 -m unittest"""
 import io
 import tarfile
 import tempfile
