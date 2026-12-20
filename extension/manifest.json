@@ -6,7 +6,7 @@
   "minimum_chrome_version": "110",
   "icons": { "128": "icon.png" },
   "action": { "default_title": "Open theorem map" },
-  "permissions": ["activeTab"],
+  "permissions": ["activeTab", "storage"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [{ "matches": ["https://arxiv.org/abs/*"], "js": ["content.js"] }]
 }

@@ -11,6 +11,9 @@
 <form id="form" hidden><input name="id" placeholder="arXiv ID or URL, e.g. 1806.07572" aria-label="arXiv ID or URL" required><button>Open</button></form></div>
 <aside id="side" hidden><input id="q" type="search" placeholder="Search" aria-label="Search">
 <select id="k" aria-label="Type"><option value="">All types</option></select>
+<select id="s" aria-label="Progress"><option value="">Any progress</option><option value="understood">Understood</option>
+<option value="stuck">Stuck</option><option value="none">Not marked</option></select>
+<p id="progress" role="status"></p>
 <div id="top" hidden><h3>Most cited results</h3><ol></ol></div></aside>
 <section id="cards"></section>
 </main></body></html>
