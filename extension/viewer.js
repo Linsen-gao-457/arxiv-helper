@@ -1,4 +1,5 @@
 import { loadPaper, mathjaxMacros, parseId, parsePaper, render, unpack } from "./core.js";
+import { setUpNotes } from "./notes.js";
 import { setUpPreviews } from "./preview.js";
 
 const $ = (id) => document.getElementById(id);
@@ -40,15 +41,18 @@ function typeset(paper) {
 function setUpFilters() {
   const cards = [...document.querySelectorAll("article")].map((el) => [el, el.textContent.toLowerCase()]);
   const filter = () => {
-    const s = $("q").value.toLowerCase(), kind = $("k").value;
-    for (const [el, text] of cards) el.hidden = !(text.includes(s) && (!kind || el.dataset.kind === kind));
+    const s = $("q").value.toLowerCase(), kind = $("k").value, status = $("s").value;
+    for (const [el, text] of cards) {
+      el.hidden = !(text.includes(s) && (!kind || el.dataset.kind === kind)
+        && (!status || (el.dataset.status || "none") === status));
+    }
   };
-  $("q").oninput = $("k").onchange = filter;
+  $("q").oninput = $("k").onchange = $("s").onchange = filter;
   // A linked result may be filtered out, so clear the filters first
   document.addEventListener("click", (event) => {
     const target = event.target.closest('a[href^="#"]')?.getAttribute("href").slice(1);
     if (target && $(target)?.hidden) {
-      $("q").value = $("k").value = "";
+      $("q").value = $("k").value = $("s").value = "";
       filter();
     }
   });
@@ -76,9 +80,10 @@ async function main() {
   $("top").hidden = !view.top;
   $("cards").innerHTML = view.cards;
   $("side").hidden = false;
-  setUpFilters();
+  setUpFilters(); // before setUpNotes, so a search doesn't match its button labels
   setUpPreviews();
   typeset(paper);
+  await setUpNotes(id, paper.results);
 }
 
 main().catch((error) => say(error.message));
