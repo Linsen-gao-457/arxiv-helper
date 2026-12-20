@@ -1,4 +1,5 @@
 import { loadPaper, mathjaxMacros, parseId, parsePaper, render, unpack } from "./core.js";
+import { setUpPreviews } from "./preview.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -76,6 +77,7 @@ async function main() {
   $("cards").innerHTML = view.cards;
   $("side").hidden = false;
   setUpFilters();
+  setUpPreviews();
   typeset(paper);
 }
 

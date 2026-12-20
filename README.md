@@ -20,6 +20,10 @@ The extension adds a **Theorem map** link to arXiv abstract pages, under "TeX So
 2. Turn on **Developer mode**, click **Load unpacked**, and select the `extension` folder.
 3. Open a theory paper, such as [arXiv:1806.07572](https://arxiv.org/abs/1806.07572), and click **Theorem map**.
 
+In the map, rest the pointer on any link to a result to preview its statement without leaving your place.
+
+![Previewing a lemma by hovering over a link to it](docs/preview.png)
+
 On arXiv PDF pages, click the toolbar icon instead. The extension runs entirely in your browser and contacts only arXiv.
 
 ## How it works
@@ -47,6 +51,7 @@ There is nothing to install or build. You need Chrome, plus Node.js 22.7 or newe
 - `content.js` adds the link to arXiv pages.
 - `background.js` opens the theorem map in a new tab.
 - `viewer.html`, `viewer.css`, and `viewer.js` are the theorem map page.
+- `preview.js` shows a result when you hover over a link to it.
 - `core.js` holds the parsing rules.
 
 After an edit, click the reload icon on the extension's card in `chrome://extensions`, then refresh the arXiv page.
