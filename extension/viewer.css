@@ -1,6 +1,6 @@
-:root { --bg:#fbfaf7; --card:#fff; --ink:#23262b; --dim:#6b7078; --line:#e2dfd6; --accent:#1f5f8b; }
+:root { --bg:#fbfaf7; --card:#fff; --ink:#23262b; --dim:#6b7078; --line:#e2dfd6; --accent:#1f5f8b; --ok:#2c7a4b; --stuck:#a85a00; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg:#16181b; --card:#1e2125; --ink:#e4e4e1; --dim:#9a9fa7; --line:#33373d; --accent:#7db8e0; } }
+  :root { --bg:#16181b; --card:#1e2125; --ink:#e4e4e1; --dim:#9a9fa7; --line:#33373d; --accent:#7db8e0; --ok:#7cc799; --stuck:#e6a65c; } }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 Georgia,"Songti SC",serif; }
 main { max-width:1100px; margin:0 auto; padding:2rem 1.25rem; display:grid; grid-template-columns:250px minmax(0,1fr); gap:2rem; }
@@ -13,6 +13,11 @@ article:target { border-color:var(--accent); } article[hidden] { display:none; }
 article header { display:flex; flex-wrap:wrap; gap:.2rem .7rem; align-items:baseline; } h2 { font-size:1.05rem; margin:0; overflow-wrap:anywhere; }
 .body,details div { overflow-x:auto; overflow-y:hidden; padding-bottom:.25rem; margin:.6rem 0; } .deps { font-size:.88rem; margin:.3rem 0; color:var(--dim); }
 .chip { display:inline-block; border:1px solid var(--line); border-radius:4px; padding:0 .45rem; margin:.1rem; text-decoration:none; }
+article[data-status=understood] { border-left:4px solid var(--ok); } article[data-status=stuck] { border-left:4px solid var(--stuck); }
+article footer { display:flex; flex-wrap:wrap; gap:.4rem; align-items:flex-start; margin-top:.8rem; font-size:.88rem; } article footer button { padding:.2rem .6rem; }
+[data-status=understood] [aria-pressed=true] { border-color:var(--ok); color:var(--ok); } [data-status=stuck] [aria-pressed=true] { border-color:var(--stuck); color:var(--stuck); }
+textarea { flex:1 1 12rem; min-width:0; font:inherit; padding:.2rem .6rem; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:6px; resize:vertical; field-sizing:content; }
+#progress { margin:0; color:var(--dim); }
 summary { cursor:pointer; color:var(--dim); } .ref,.cite { font-size:.88em; }
 @media (max-width:760px) { main { grid-template-columns:minmax(0,1fr); } aside { position:static; } }
 

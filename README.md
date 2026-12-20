@@ -24,7 +24,11 @@ In the map, rest the pointer on any link to a result to preview its statement wi
 
 ![Previewing a lemma by hovering over a link to it](docs/preview.png)
 
-On arXiv PDF pages, click the toolbar icon instead. The extension runs entirely in your browser and contacts only arXiv.
+Below each result, mark it **Understood** or **Stuck** and write a note. Both are still there the next time you open the paper, and the sidebar can list only the results you are stuck on.
+
+![A result marked as stuck, with a note](docs/notes.png)
+
+On arXiv PDF pages, click the toolbar icon instead. The extension runs entirely in your browser and contacts only arXiv. Your marks and notes stay in this browser, and you lose them if you remove the extension or load it from a different folder.
 
 ## How it works
 
@@ -52,6 +56,7 @@ There is nothing to install or build. You need Chrome, plus Node.js 22.7 or newe
 - `background.js` opens the theorem map in a new tab.
 - `viewer.html`, `viewer.css`, and `viewer.js` are the theorem map page.
 - `preview.js` shows a result when you hover over a link to it.
+- `notes.js` saves your marks and notes.
 - `core.js` holds the parsing rules, with helpers in `tex.js`.
 - `numbering.js` works out the theorem numbers shown in the PDF.
 
@@ -69,6 +74,7 @@ node --test
 - Citations between results come only from commands like `\ref`. Phrases such as "by the lemma above" are missed, and a citation does not mean the result is logically required.
 - Theorem numbers are worked out from the LaTeX source to match the PDF. When that isn't possible, for example when a journal's class file defines the theorems, the author's label is shown instead.
 - Empirical papers without theorem environments (such as Attention Is All You Need) give an empty result.
+- Notes are tied to a result's label, or to its statement if it has none. If a new version of the paper changes that, the note no longer shows.
 - Some proofs are missed, for example when an appendix restates a theorem under a different label.
 
 ## License
