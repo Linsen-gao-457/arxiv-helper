@@ -19,3 +19,5 @@ summary { cursor:pointer; color:var(--dim); } .ref,.cite { font-size:.88em; }
 #status { grid-column:1/-1; max-width:34rem; } #status form { display:flex; gap:.5rem; margin-top:1rem; } #status input { margin:0; }
 button { font:inherit; padding:.4rem .9rem; border:1px solid var(--line); border-radius:6px; background:var(--card); color:inherit; cursor:pointer; }
 [hidden] { display:none !important; }
+#preview { position:fixed; z-index:1; width:min(36rem,calc(100% - 12px)); overflow-y:auto; overscroll-behavior:contain; padding:.8rem 1rem; font-size:.95rem; background:var(--card); border:1px solid var(--accent); border-radius:8px; box-shadow:0 6px 24px rgb(0 0 0 / .18); }
+#preview header { display:flex; flex-wrap:wrap; gap:.2rem .7rem; align-items:baseline; }
