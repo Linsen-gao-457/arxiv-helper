@@ -21,13 +21,15 @@ import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CACHE = Path.home() / ".cache" / "arxiv-helper"
 OUTPUT = Path(__file__).resolve().parent / "output"  # safe to delete at any time
+CACHE = OUTPUT / "sources"  # downloaded LaTeX sources
 MAX_BYTES = 200 * 1024 * 1024  # cap for both the download and the unpacked files
 
 ID_RE = re.compile(r"(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)")
 REF_RE = re.compile(r"\\(?:[cC]ref|autoref|eqref|ref|thref|hyperref)\*?\s*(?:\{([^{}]+)\}|\[([^\]]+)\])")
 LABEL_RE = re.compile(r"\\label\s*\{([^{}]+)\}")
+
+PAIRED = r"\\DeclarePairedDelimiter(X?)\s*\{?\s*\\([a-zA-Z]+)\s*\}?"
 
 MATH_ENVS = ["equation", "align", "gather", "multline", "eqnarray", "alignat", "flalign", "displaymath", "math"]
 # Fallbacks for papers without \newtheorem (e.g. when the journal's cls declares them)
@@ -139,6 +141,8 @@ def load_paper(root):
     pre, sep, body = full.partition(r"\begin{document}")
     if not sep:
         pre, body = full, full
+    if len(body) < 2000 and r"\includepdf" in body:  # a wrapper around a PDF
+        raise ValueError("This paper is PDF-only; no LaTeX source is available")
     styles = "\n".join(read_tex(p) for p in sorted(root.rglob("*.sty")))
     return styles + "\n" + pre, body.split(r"\end{document}")[0]
 
@@ -171,23 +175,53 @@ def group(text, i, pair="{}"):
     return None, i
 
 
+# The commath package, popular in theory papers. Each takes an optional size, which we ignore.
+COMMATH = {
+    name: (r"\left%s #2 \right%s" % pair, 2, "") for name, pair in {
+        "del": ("(", ")"), "sbr": ("[", "]"), "cbr": (r"\{", r"\}"),
+        "envert": ("|", "|"), "abs": ("|", "|"), "enVert": (r"\|", r"\|"), "norm": (r"\|", r"\|"),
+    }.items()
+}
+COMMATH["dif"] = (r"\mathrm{d}", 0, None)
+
+
 def parse_macros(text):
     """Return {name: (definition, argument count, default for the first argument)}."""
-    out = {}
+    out = dict(COMMATH) if re.search(r"\\usepackage[^{}]*\{[^{}]*\bcommath\b", text) else {}
+    # Loops that define a letter at a time, e.g. \cA, \cB, ... as calligraphic letters
+    for m in re.finditer(r"\\csname\s*([a-zA-Z]*)#1([a-zA-Z]*)\\endcsname\s*(?=\{)", text):
+        body, _ = group(text, m.end())
+        if body is not None and m.group(1) + m.group(2):
+            for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+                out[m.group(1) + c + m.group(2)] = (body.replace("#1", c), 0, None)
+    # \DeclarePairedDelimiter{\norm}{\|}{\|}: the optional argument is a size, which we ignore
+    for m in re.finditer(PAIRED, text):
+        nargs, i = group(text, m.end(), "[]")
+        left, i = group(text, i)
+        right, i = group(text, i)
+        if left is None or right is None:
+            continue
+        count, inner = 1, "#2"
+        if m.group(1) == "X":
+            inner, _ = group(text, i)
+            count = int(nargs) if nargs and nargs.strip().isdigit() else 1
+            inner = re.sub(r"#(\d)", lambda a: "#%d" % (int(a.group(1)) + 1), inner or "")
+            inner = inner.replace(r"\delimsize", r"\middle")
+        out[m.group(2)] = (r"\left%s %s \right%s" % (left, inner, right), count + 1, "")
     for m in re.finditer(r"\\(?:re|provide)?newcommand\*?|\\providecommand\*?|\\DeclareRobustCommand\*?", text):
         name, i = group(text, m.end())
         if name is None:
-            n = re.match(r"\s*(\\[a-zA-Z]+)", text[m.end():])
+            n = re.match(r"\s*(\\(?:[a-zA-Z]+|\d))", text[m.end():])
             if not n:
                 continue
             name, i = n.group(1), m.end() + n.end()
         nargs, i = group(text, i, "[]")
         default, i = group(text, i, "[]") if nargs else (None, i)
         body, _ = group(text, i)
-        if body is not None and re.fullmatch(r"\s*\\[a-zA-Z]+\s*", name):
+        if body is not None and re.fullmatch(r"\s*\\(?:[a-zA-Z]+|\d)\s*", name):
             count = int(nargs) if nargs and nargs.strip().isdigit() else 0
             out[name.strip()[1:]] = (body, count, default)
-    for m in re.finditer(r"\\def\s*\\([a-zA-Z]+)((?:#\d)*)\s*(?=\{)", text):
+    for m in re.finditer(r"\\def\s*\\([a-zA-Z]+|\d)((?:#\d)*)\s*(?=\{)", text):
         body, _ = group(text, m.end())
         if body is not None:
             out[m.group(1)] = (body, m.group(2).count("#"), None)
@@ -271,6 +305,9 @@ def parse_paper(pre, body):
     for name, (text, n, _) in macros.items():
         if n == 0 and re.fullmatch(r"\s*\\(begin|end)\s*\{[^{}]+\}\s*", text):
             body = re.sub(r"\\%s(?![a-zA-Z])" % name, lambda _m, t=text: t, body)
+
+    for m in re.finditer(PAIRED, pre):  # \norm*{x} only asks for automatic sizing, which we always use
+        body = re.sub(r"\\%s\*" % m.group(2), lambda _m, n=m.group(2): "\\" + n, body)
 
     title = ""
     m = re.search(r"\\(?:icml)?title\s*(?=[\[{])", pre + "\n" + body)
@@ -359,7 +396,22 @@ MATH_RE = re.compile(
     r"|\\begin\{(%s)(\*?)\}.*?\\end\{\1\2\}" % "|".join(MATH_ENVS), re.S)
 
 
+def unwrap_ensuremath(tex):
+    """MathJax can't switch back to math inside \\text{\\ensuremath{x}}, so replace it with {x}."""
+    while True:
+        m = re.search(r"\\(?:text|mbox)\s*(?=\{\s*\\ensuremath\s*\{)", tex)
+        inner, end = group(tex, m.end()) if m else (None, 0)
+        if inner is None:
+            return tex
+        body, rest = group(inner, inner.index("\\ensuremath") + len("\\ensuremath"))
+        if body is None:
+            return tex
+        tail = r"\text{%s}" % inner[rest:] if inner[rest:].strip() else ""
+        tex = tex[:m.start()] + "{" + body + "}" + tail + tex[end:]
+
+
 def clean_math(tex):
+    tex = unwrap_ensuremath(tex)
     tex = LABEL_RE.sub("", tex)
     tex = REF_RE.sub(lambda m: r"\text{(%s)}" % (m.group(1) or m.group(2)).replace("_", r"\_"), tex)
     if tex.startswith("$$"):
@@ -422,9 +474,9 @@ def mathjax_macros(paper, used_text):
     """Emit only macros in use (directly or via other macros), so odd package code can't break MathJax."""
     out = {
         "ensuremath": ["#1", 1], "bm": [r"\boldsymbol{#1}", 1], "mathbbm": [r"\mathbb{#1}", 1],
-        "mathds": [r"\mathbb{#1}", 1], "nicefrac": [r"{#1}/{#2}", 2], "xspace": "",
+        "mathds": [r"\mathbb{#1}", 1], "nicefrac": [r"{#1}/{#2}", 2], "xspace": "", "qedhere": "",
     }
-    todo = re.findall(r"\\([a-zA-Z]+)", used_text)
+    todo = re.findall(r"\\([a-zA-Z]+|\d)", used_text)
     seen = set()
     while todo:
         name = todo.pop()
@@ -433,7 +485,7 @@ def mathjax_macros(paper, used_text):
         seen.add(name)
         body, n, default = paper.macros[name]
         out[name] = [body, n, default] if default is not None else [body, n] if n else body
-        todo += re.findall(r"\\([a-zA-Z]+)", body)
+        todo += re.findall(r"\\([a-zA-Z]+|\d)", body)
     return out
 
 
@@ -491,7 +543,7 @@ input,select { width:100%; font:inherit; padding:.4rem .6rem; margin-bottom:.5re
 article { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:1rem 1.25rem; margin-bottom:1rem; scroll-margin-top:1rem; }
 article:target { border-color:var(--accent); } article[hidden] { display:none; }
 article header { display:flex; flex-wrap:wrap; gap:.2rem .7rem; align-items:baseline; } h2 { font-size:1.05rem; margin:0; overflow-wrap:anywhere; }
-.body,details div { overflow-x:auto; margin:.6rem 0; } .deps { font-size:.88rem; margin:.3rem 0; color:var(--dim); }
+.body,details div { overflow-x:auto; overflow-y:hidden; padding-bottom:.25rem; margin:.6rem 0; } .deps { font-size:.88rem; margin:.3rem 0; color:var(--dim); }
 .chip { display:inline-block; border:1px solid var(--line); border-radius:4px; padding:0 .45rem; margin:.1rem; text-decoration:none; }
 summary { cursor:pointer; color:var(--dim); } .ref,.cite { font-size:.88em; }
 @media (max-width:760px) { main { grid-template-columns:minmax(0,1fr); } aside { position:static; } }

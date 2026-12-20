@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "arXiv Theorem Map",
+  "version": "0.1.0",
+  "description": "A reading aid for theory papers: see a paper's theorems, their proofs, and which results cite which.",
+  "minimum_chrome_version": "110",
+  "icons": { "128": "icon.png" },
+  "action": { "default_title": "Open theorem map" },
+  "permissions": ["activeTab"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [{ "matches": ["https://arxiv.org/abs/*"], "js": ["content.js"] }]
+}

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theorem map</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="viewer.css">
+<script type="module" src="viewer.js"></script>
+</head><body><main>
+<div class="top"><h1 id="title">Theorem map</h1><a id="link" hidden></a> <small id="counts"></small></div>
+<div id="status"><p id="message" role="status"></p>
+<form id="form" hidden><input name="id" placeholder="arXiv ID or URL, e.g. 1806.07572" aria-label="arXiv ID or URL" required><button>Open</button></form></div>
+<aside id="side" hidden><input id="q" type="search" placeholder="Search" aria-label="Search">
+<select id="k" aria-label="Type"><option value="">All types</option></select>
+<div id="top" hidden><h3>Most cited results</h3><ol></ol></div></aside>
+<section id="cards"></section>
+</main></body></html>
