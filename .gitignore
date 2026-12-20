@@ -1,6 +1,2 @@
-__pycache__/
 .DS_Store
-# Generated paper pages
-*.html
-!extension/viewer.html
 output/

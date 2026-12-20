@@ -1,6 +1,5 @@
-// JavaScript port of arxiv_helper.py: unpack -> flatten -> parse -> render.
+// Turns a paper's LaTeX source into a theorem map: unpack -> flatten -> parse -> render.
 // No DOM or browser APIs apart from DecompressionStream, so Node can test it.
-// Keep the rules in step with the Python version; test_arxiv_helper.py compares the two.
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const ID_RE = /(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)/;
