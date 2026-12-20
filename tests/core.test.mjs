@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { loadPaper, mathjaxMacros, parseId, parsePaper, render, stripComments, toHtml, unpack } from "../extension/core.js";
+import { dropSkipped, loadPaper, mathjaxMacros, parseId, parsePaper, render, stripComments, toHtml, unpack } from "../extension/core.js";
 
 const PRE = String.raw`
 \newtheorem{thm}{Theorem}[section]
@@ -89,6 +89,58 @@ test("supports macros common in theory papers", () => {
   assert.ok("del" in macros);
   assert.ok(paper.results[2].body.includes(String.raw`\nrm{\cA}`));
   assert.ok(toHtml(paper.results[2].body, paper).includes("{y}"));
+});
+
+/** Numbers of all results, for a preamble and a body. */
+const numbers = (pre, body) => parsePaper(pre, body).results.map((r) => r.number);
+
+test("numbers results like LaTeX, with shared and per-section counters", () => {
+  const pre = String.raw`\newtheorem{thm}{Theorem}[section] \newtheorem{lem}[thm]{Lemma}
+    \newtheorem{defn}{Definition} \newtheorem*{rem}{Remark}`;
+  const body = String.raw`\section{A} \begin{thm}x\end{thm} \begin{lem}x\end{lem} \begin{defn}x\end{defn} \begin{rem}x\end{rem}
+    \section*{Unnumbered} \begin{thm}x\end{thm} \section{B} \begin{lem}x\end{lem} \begin{defn}x\end{defn}
+    \appendix \section{C} \begin{thm}x\end{thm}`;
+  assert.deepEqual(numbers(pre, body), ["1.1", "1.2", "1", null, "1.3", "2.1", "2", "A.1"]);
+});
+
+test("follows declaretheorem, setcounter, and custom formats", () => {
+  const pre = String.raw`\declaretheorem[numberwithin=section]{theorem} \declaretheorem[sibling=theorem,name=Lemma]{lem}
+    \declaretheorem[numbered=no]{note} \newtheorem{prop}{Proposition}`;
+  const body = String.raw`\section{A} \begin{theorem}x\end{theorem} \begin{restatable}[T]{lem}{keep}x\end{restatable}
+    \begin{note}x\end{note} \begin{prop}x\end{prop} \setcounter{prop}{6} \renewcommand{\theprop}{\Alph{section}.\roman{prop}}
+    \begin{prop}x\end{prop}`;
+  assert.deepEqual(numbers(pre, body), ["1.1", "1.2", null, "1", "A.vii"]);
+});
+
+test("gives no number when it can't be sure", () => {
+  assert.deepEqual(numbers("", String.raw`\begin{theorem}x\end{theorem}`), [null]); // declared in a class we can't see
+  const pre = String.raw`\newtheorem{thm}{Theorem}[section] \newcommand{\pick}[2]{\ifdefined\short #1\else #2\fi}`;
+  const body = String.raw`\section{A} \begin{thm}x\end{thm} \pick{\begin{thm}x\end{thm}}{} \begin{thm}x\end{thm}
+    \section{B} \begin{thm}x\end{thm}`;
+  assert.deepEqual(numbers(pre, body), ["1.1", null, null, "2.1"]);
+});
+
+test("shows numbers in titles and references", () => {
+  const p = parsePaper(PRE, String.raw`\section{A} \begin{thm}\label{a} \begin{equation}\label{e}x\end{equation} \end{thm}
+    \begin{lem} By Theorem~\ref{a}, \cref{a}, and \eqref{e}. \end{lem}`);
+  const { cards } = render(p);
+  assert.ok(cards.includes("<h2>Theorem 1.1</h2><code>a</code>"));
+  const text = toHtml(p.results[1].body, p).replace(/<[^>]*>/g, "");
+  assert.equal(text, "By Theorem 1.1, Theorem 1.1, and e.");
+});
+
+test("ignores text that LaTeX skips", () => {
+  assert.equal(dropSkipped(String.raw`a\iffalse b\ifx c\fi d\else e\fi f`), "a e f");
+  assert.equal(dropSkipped(String.raw`\ifdraft a\else b\fi`, String.raw`\newif\ifdraft \drafttrue`), " a");
+  assert.equal(dropSkipped(String.raw`\ifnum1=1 a\fi`), String.raw`\ifnum1=1 a\fi`); // can't decide
+  assert.equal(dropSkipped(String.raw`a \iff b`), String.raw`a \iff b`);
+  const pre = String.raw`\newtheorem{thm}{Theorem} \newcommand{\hide}[1]{}`;
+  assert.deepEqual(numbers(pre, String.raw`\hide{\begin{thm}x\end{thm}} \begin{thm}y\end{thm}`), ["1"]);
+});
+
+test("reads theorem names written by LyX", () => {
+  const pre = String.raw`\newtheorem{lem}{\protect\lemmaname} \providecommand{\lemmaname}{Lemma}`;
+  assert.equal(parsePaper(pre, String.raw`\begin{lem}x\end{lem}`).results[0].kind, "Lemma");
 });
 
 test("escapes HTML from the paper", () => {
